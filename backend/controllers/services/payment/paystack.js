@@ -33,7 +33,17 @@ const completePaidOrder = async (transaction, payment) => {
         completedOrder = current;
         return;
       }
+
+      // A confirmed charge for an order in an unexpected state must never be
+      // reported as a normal success or silently discarded. Preserve the
+      // payment details and route it to manual reconciliation without
+      // changing stock.
       if (!["AWAITING_PAYMENT", "PENDING"].includes(current.status)) {
+        current.status = "PAID_REQUIRES_REVIEW";
+        current.transactionDate = payment.paid_at ? new Date(payment.paid_at) : new Date();
+        current.fees = Number(payment.fees || 0) / 100;
+        current.paymentChannel = payment.channel || payment.authorization?.channel;
+        await current.save({ session });
         completedOrder = current;
         return;
       }
@@ -224,8 +234,11 @@ export const verifyPaystackTransaction = async (req, res, next) => {
       Number(payment.amount) === toMinorUnits(transaction.amount)
     ) {
       const completed = await completePaidOrder(transaction, payment);
-      if (completed.status === "PAID_REQUIRES_REVIEW") {
-        return res.status(200).json({ status: "review", message: "Payment received; order requires stock review." });
+      if (completed?.status === "PAID_REQUIRES_REVIEW") {
+        return res.status(200).json({ status: "review", message: "Payment received; order requires manual review." });
+      }
+      if (completed?.status !== "SUCCESSFUL") {
+        return res.status(409).json({ status: "review", message: "Payment was confirmed but the order could not be completed automatically. Contact support." });
       }
       return res.status(200).json({
         status: "success",
