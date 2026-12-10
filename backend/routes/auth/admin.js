@@ -8,7 +8,7 @@ import {
   InviteAdmin,
   loginAdminAccount,
 } from "../../controllers/auth/admin.js";
-import { authenticateRequest, requireAdmin } from "../../controllers/auth/global.js";
+import { authenticateRequest, requireAdmin, requireSuperAdmin } from "../../controllers/auth/global.js";
 
 const router = express.Router();
 
@@ -17,9 +17,9 @@ const router = express.Router();
 router.post("/signup", createAdminAccount);
 router.post("/login", loginAdminAccount);
 router.post("/forgotPassword", forgotPassword);
-router.post("/invite", authenticateRequest, requireAdmin, InviteAdmin);
+router.post("/invite", authenticateRequest, requireAdmin, requireSuperAdmin, InviteAdmin);
 router.get("/users", authenticateRequest, requireAdmin, getAllUsers);
-router.post("/disableUser", authenticateRequest, requireAdmin, disableUser);
-router.post("/enableUser", authenticateRequest, requireAdmin, enableUser);
+router.post("/disableUser", authenticateRequest, requireAdmin, requireSuperAdmin, disableUser);
+router.post("/enableUser", authenticateRequest, requireAdmin, requireSuperAdmin, enableUser);
 
 export default router;
