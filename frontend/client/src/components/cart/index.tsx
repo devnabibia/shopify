@@ -19,7 +19,7 @@ import ModalComponent from "../micro/modal";
 import { IoBagCheckSharp } from "react-icons/io5";
 import { RiCloseLargeLine, RiHourglass2Fill, RiAlertLine } from "react-icons/ri";
 
-const Cart = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Cart = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reference = searchParams.get("reference");
@@ -106,7 +106,7 @@ const Cart = () => {
                       </div>
                       <p>Size: {product.size}</p>
                       <div className="flex flex-col sm:flex-row gap-5 sm:items-center sm:justify-between">
-                        <p className="text-lg font-bold">${product.price}</p>
+                        <p className="text-lg font-bold">{formatKes(product.price)}</p>
                         <div className="flex items-center justify-between gap-2 bg-black/5 max-w-[150px] w-full p-2 px-5 rounded-full cursor-pointer">
                           <span onClick={() => handleDecreaseQuantity(product)}>
                             <FaMinus />
@@ -132,16 +132,16 @@ const Cart = () => {
           <div className="space-y-3 mt-5">
             <div className="flex justify-between items-center">
               <p className="text-black/60">Subtotal</p>
-              <p className="font-bold">${subTotal}</p>
+              <p className="font-bold">{formatKes(subTotal)}</p>
             </div>
             <div className="flex justify-between">
               <p className="text-black/60">Delivery fee</p>
-              <p className="font-bold">${deliveryCharge}</p>
+              <p className="font-bold">{formatKes(deliveryCharge)}</p>
             </div>
             <div className="border border-black/5"></div>
             <div className="flex justify-between">
               <p>Total</p>
-              <p className="font-bold text-xl">${total}</p>
+              <p className="font-bold text-xl">{formatKes(total)}</p>
             </div>
             <Button
               className="mt-5 w-full"
