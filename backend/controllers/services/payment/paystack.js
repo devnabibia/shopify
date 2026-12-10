@@ -6,9 +6,28 @@ import Product from "../../../models/product.js";
 import { User } from "../../../models/auth.js";
 import { Paystack } from "../../../services/paystack.js";
 
-const currency = (process.env.PAYSTACK_CURRENCY || "NGN").toUpperCase();
-const exchangeRate = Number(process.env.CHECKOUT_EXCHANGE_RATE || 1500);
-const deliveryCharge = Number(process.env.DELIVERY_CHARGE || 5);
+const isProduction = process.env.NODE_ENV === "production";
+const currency = (process.env.PAYSTACK_CURRENCY || (isProduction ? "" : "NGN")).toUpperCase();
+const exchangeRate = Number(
+  process.env.CHECKOUT_EXCHANGE_RATE || (isProduction ? Number.NaN : 1500)
+);
+const deliveryCharge = Number(
+  process.env.DELIVERY_CHARGE || (isProduction ? Number.NaN : 5)
+);
+
+if (
+  isProduction &&
+  (!process.env.PAYSTACK_SECRET_KEY ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    !Number.isFinite(exchangeRate) ||
+    exchangeRate <= 0 ||
+    !Number.isFinite(deliveryCharge) ||
+    deliveryCharge < 0)
+) {
+  throw new Error(
+    "Production checkout requires PAYSTACK_SECRET_KEY, PAYSTACK_CURRENCY, CHECKOUT_EXCHANGE_RATE, and DELIVERY_CHARGE."
+  );
+}
 
 const toMinorUnits = (majorAmount) => Math.round(majorAmount * 100);
 
