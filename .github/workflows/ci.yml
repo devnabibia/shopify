@@ -24,6 +24,9 @@ jobs:
       - run: node --check controllers/auth/global.js
       - run: node --check controllers/auth/client.js
       - run: node --check controllers/auth/admin.js
+      - run: node --check controllers/services/mail/index.js
+      - run: node --check routes/auth/client.js
+      - run: node --check models/auth.js
       - run: node --check controllers/order.js
       - run: node --check routes/product.js
       - run: node --check routes/auth/admin.js
