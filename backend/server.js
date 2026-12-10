@@ -15,7 +15,7 @@ import paymentRouter from "./routes/payment.js";
 import transactionRouter from "./routes/transaction.js";
 import orderRouter from "./routes/order.js";
 import { authenticateRequest, requireAdmin } from "./controllers/auth/global.js";
-import { handlePaystackWebhook } from "./controllers/services/payment/paystack.js";
+import { getCheckoutConfig, handlePaystackWebhook } from "./controllers/services/payment/paystack.js";
 import swaggerDocument from "./swagger-output.json" with { type: "json" };
 
 const app = express();
@@ -67,6 +67,8 @@ app.post(
 );
 
 app.use(express.json({ limit: "1mb" }));
+
+app.get("/api/checkout-config", getCheckoutConfig);
 
 app.get("/health", (_req, res) => {
   const databaseReady = mongoose.connection.readyState === 1;
