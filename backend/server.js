@@ -1,11 +1,10 @@
+import "dotenv/config";
 import express from "express";
-import dotenv from "dotenv";
 import cors from "cors";
 import session from "express-session";
 import swaggerUi from "swagger-ui-express";
 import mongoose from "mongoose";
 
-dotenv.config();
 
 import { connectDatabase } from "./config/db.js";
 import router from "./routes/product.js";
