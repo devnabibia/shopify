@@ -1,8 +1,8 @@
+import crypto from "node:crypto";
 import { ErrorBoundary } from "../../error/index.js";
 import { User } from "../../models/auth.js";
 import bcrypt from "bcryptjs";
 import { createToken } from "./global.js";
-import { generatePassword } from "../../utils.js";
 import { sendMail } from "../services/mail/index.js";
 
 export const createClientAccount = async (req, res, next) => {
@@ -65,34 +65,56 @@ export const clientDetails = async (req, res, next) => {
 };
 
 export const forgotPassword = async (req, res, next) => {
-  const { email } = req.body;
+  const normalizedEmail = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   try {
-    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const user = await User.findOne({ email: normalizedEmail });
-    if (!user) {
-      return res.status(200).json({ success: true, message: "If an account exists for that email, password reset instructions will be sent." });
+    const message = "If an account exists for that email, password reset instructions will be sent.";
+    if (!user) return res.status(200).json({ success: true, message });
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    user.resetPasswordToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+
+    const appUrl = (process.env.CLIENT_APP_URL || process.env.FRONTENDCLIENTURL || "").split(",")[0].trim().replace(/\/$/, "");
+    if (!appUrl) throw new Error("CLIENT_APP_URL is not configured.");
+    const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    try {
+      await sendMail({
+        recipient: normalizedEmail,
+        subject: "Reset your Shop.co password",
+        mail: `<h2>Password reset requested</h2><p>Use the link below to choose a new password. This link expires in 15 minutes and can only be used once.</p><p><a href="${resetUrl}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+      });
+    } catch (mailError) {
+      user.resetPasswordToken = null;
+      user.resetPasswordExpires = null;
+      await user.save();
+      throw mailError;
     }
-    const password = generatePassword();
-    const hashPassword = await bcrypt.hash(password, 12);
-    const updatedUser = await User.findOneAndUpdate(
-      { email: normalizedEmail },
-      { $set: { password: hashPassword } },
-      { new: true }
-    );
-    if (!updatedUser) {
-      return res.status(500).json({ success: false, message: "Unable to update password" });
+    return res.status(200).json({ success: true, message });
+  } catch (error) {
+    return next(new ErrorBoundary("Unable to send password reset instructions", 500));
+  }
+};
+
+export const resetPassword = async (req, res, next) => {
+  const { token, password } = req.body;
+  try {
+    if (typeof token !== "string" || typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 8 characters." });
     }
-    await sendMail({
-      recipient: normalizedEmail,
-      subject: "Your Password Has Been Reset",
-      mail: `
-        <h4>Password Reset Successful</h4>
-        <p>Your password has been reset.</p>
-        <p><strong>Temporary password:</strong> ${password}</p>
-        <p>Please sign in and change it immediately.</p>
-        <p>Best regards,<br>Team Shop.co</p>`,
-    });
-    return res.status(200).json({ success: true, message: "Password reset instructions have been sent if the account exists." });
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await User.findOne({
+      resetPasswordToken: tokenHash,
+      resetPasswordExpires: { $gt: new Date() },
+    }).select("+resetPasswordToken +resetPasswordExpires");
+    if (!user) return res.status(400).json({ success: false, message: "This password reset link is invalid or has expired. Request a new one." });
+
+    user.password = await bcrypt.hash(password, 12);
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
+    await user.save();
+    return res.status(200).json({ success: true, message: "Password updated. You can now sign in." });
   } catch (error) {
     return next(new ErrorBoundary("Unable to reset password", 500));
   }
