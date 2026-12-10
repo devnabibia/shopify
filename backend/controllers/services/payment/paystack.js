@@ -21,6 +21,34 @@ export const getCheckoutConfig = (_req, res) => {
   return res.status(200).json({ currency, deliveryCharge });
 };
 
+const verifyWebhookSignature = (rawBody, headers) => {
+  const signingSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+  const modernHeader = headers["paystack-signature"];
+  if (signingSecret && modernHeader) {
+    const fields = modernHeader.split(",").map((part) => part.trim());
+    const timestampField = fields.find((part) => part.startsWith("t="));
+    const timestamp = timestampField ? Number(timestampField.slice(2)) : NaN;
+    const signatures = fields
+      .filter((part) => part.startsWith("v1="))
+      .map((part) => part.slice(3).split(":").at(-1));
+    const now = Math.floor(Date.now() / 1000);
+    if (!Number.isInteger(timestamp) || Math.abs(now - timestamp) > 300) return false;
+    const expected = crypto.createHmac("sha512", signingSecret)
+      .update(`${timestamp}.`).update(rawBody).digest();
+    return signatures.some((signature) => {
+      if (!/^[0-9a-f]{128}$/.test(signature)) return false;
+      return crypto.timingSafeEqual(expected, Buffer.from(signature, "hex"));
+    });
+  }
+
+  // Backward compatibility for integrations that have not enabled a webhook signing secret.
+  const legacySignature = headers["x-paystack-signature"];
+  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  if (!secretKey || !/^[0-9a-f]{128}$/.test(legacySignature || "")) return false;
+  const expected = crypto.createHmac("sha512", secretKey).update(rawBody).digest();
+  return crypto.timingSafeEqual(expected, Buffer.from(legacySignature, "hex"));
+};
+
 const toMinorUnits = (majorAmount) => Math.round(majorAmount * 100);
 const verifyWithPaystack = async (reference) => (await Paystack.transaction.verify({ reference })).data;
 
@@ -137,15 +165,12 @@ export const initializePaystackTransaction = async (req, res, next) => {
 
 export const handlePaystackWebhook = async (req, res, next) => {
   try {
-    const signature = req.headers["x-paystack-signature"];
-    const secretKey = process.env.PAYSTACK_SECRET_KEY;
     const rawBody = req.body;
-    if (!secretKey) return res.status(503).json({ message: "Payment webhook is not configured." });
-    if (!signature || !Buffer.isBuffer(rawBody)) return res.status(400).json({ message: "Invalid webhook request." });
-    const expectedSignature = crypto.createHmac("sha512", secretKey).update(rawBody).digest("hex");
-    const received = Buffer.from(signature, "utf8");
-    const expected = Buffer.from(expectedSignature, "utf8");
-    if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) return res.sendStatus(401);
+    if ((!process.env.PAYSTACK_SECRET_KEY && !process.env.PAYSTACK_WEBHOOK_SECRET)) {
+      return res.status(503).json({ message: "Payment webhook is not configured." });
+    }
+    if (!Buffer.isBuffer(rawBody)) return res.status(400).json({ message: "Invalid webhook request." });
+    if (!verifyWebhookSignature(rawBody, req.headers)) return res.sendStatus(401);
     let event;
     try { event = JSON.parse(rawBody.toString("utf8")); }
     catch { return res.status(400).json({ message: "Invalid webhook payload." }); }
