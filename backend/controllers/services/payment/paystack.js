@@ -14,7 +14,12 @@ if (isProduction && (!process.env.PAYSTACK_SECRET_KEY || currency !== "KES" || !
   throw new Error("Production checkout requires PAYSTACK_SECRET_KEY, PAYSTACK_CURRENCY=KES, and a non-negative DELIVERY_CHARGE in KES.");
 }
 
-export const getCheckoutConfig = (_req, res) => res.status(200).json({ currency, deliveryCharge });
+export const getCheckoutConfig = (_req, res) => {
+  if (!Number.isFinite(deliveryCharge) || deliveryCharge < 0 || currency !== "KES") {
+    return res.status(503).json({ message: "Checkout pricing is temporarily unavailable." });
+  }
+  return res.status(200).json({ currency, deliveryCharge });
+};
 
 const toMinorUnits = (majorAmount) => Math.round(majorAmount * 100);
 const verifyWithPaystack = async (reference) => (await Paystack.transaction.verify({ reference })).data;
