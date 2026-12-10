@@ -55,6 +55,10 @@ test("verified payment for a previously failed order is sent to manual review", 
   };
   const current = {
     _id: "order-1",
+    reference: "ref-1",
+    userId: "customer-1",
+    amount: 125,
+    currency: "NGN",
     status: "FAILED",
     products: [],
     save: async () => { current.saved = true; },
@@ -103,6 +107,10 @@ test("duplicate verification of an already successful order remains successful",
   };
   const current = {
     _id: "order-2",
+    reference: "ref-2",
+    userId: "customer-2",
+    amount: 125,
+    currency: "NGN",
     status: "SUCCESSFUL",
     products: [],
   };
