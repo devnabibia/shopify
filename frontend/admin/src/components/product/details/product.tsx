@@ -8,7 +8,9 @@ import { useNavigate, useParams } from "react-router";
 import { useState } from "react";
 import DialogComponent from "../../micro/dialog";
 
-const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Product = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
+const Product = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { mutate: deleteProductMutation, isPending } = useDeleteProduct(id);
