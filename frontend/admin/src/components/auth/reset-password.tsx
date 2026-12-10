@@ -1,4 +1,5 @@
-import { FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { apiClient } from "../../lib/api-client";
@@ -33,8 +34,8 @@ const ResetPassword = () => {
       <form onSubmit={submit} className="w-full max-w-lg rounded-xl p-6 shadow-lg space-y-5">
         <h1 className="text-2xl font-bold text-center">Choose a new password</h1>
         <p className="text-sm text-center">Your reset link is valid for 15 minutes and can only be used once.</p>
-        <input aria-label="New password" type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (at least 8 characters)" className="w-full rounded-lg border p-3" />
-        <input aria-label="Confirm new password" type="password" autoComplete="new-password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm new password" className="w-full rounded-lg border p-3" />
+        <input aria-label="New password" type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (at least 12 characters)" className="w-full rounded-lg border p-3" />
+        <input aria-label="Confirm new password" type="password" autoComplete="new-password" required minLength={12} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm new password" className="w-full rounded-lg border p-3" />
         <button disabled={pending || !token} className="w-full rounded-lg bg-black p-3 text-white disabled:opacity-50">{pending ? "Updating..." : "Update password"}</button>
         <p className="text-center text-sm"><Link className="underline" to="/forgot-password">Request another reset link</Link></p>
       </form>
