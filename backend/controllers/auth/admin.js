@@ -120,12 +120,15 @@ export const getAllUsers = async (req, res, next) => {
 export const disableUser = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const user = await Admin.findOne({ email: typeof email === "string" ? email.trim().toLowerCase() : "" });
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+      return res.status(404).json({ success: false, message: "User does not exist" });
+    }
+    if (user._id.equals(req.admin?._id)) {
+      return res.status(400).json({ success: false, message: "You cannot disable your own administrator account." });
+    }
+    if (user.role === "SUPER_ADMIN" && await Admin.countDocuments({ role: "SUPER_ADMIN", status: "ACTIVE" }) <= 1) {
+      return res.status(400).json({ success: false, message: "The last active Super Admin cannot be disabled." });
     }
     user.status = "INACTIVE";
     await user.save();
@@ -141,12 +144,9 @@ export const disableUser = async (req, res, next) => {
 export const enableUser = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const user = await Admin.findOne({ email: typeof email === "string" ? email.trim().toLowerCase() : "" });
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+      return res.status(404).json({ success: false, message: "User does not exist" });
     }
     user.status = "ACTIVE";
     await user.save();
@@ -162,7 +162,11 @@ export const enableUser = async (req, res, next) => {
 export const forgotPassword = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!normalizedEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+    const user = await Admin.findOne({ email: normalizedEmail });
     if (!user) {
       return res.status(400).json({
         success: false,
@@ -208,7 +212,7 @@ export const forgotPassword = async (req, res, next) => {
 };
 
 export const InviteAdmin = async (req, res, next) => {
-  const { email, role } = req.body;
+  const { email } = req.body;
   try {
     const user = await Admin.findOne({ email });
     if (user) {
@@ -220,13 +224,13 @@ export const InviteAdmin = async (req, res, next) => {
       const password = generatePassword();
       const hashedPassword = await bcrypt.hash(password, 12);
       const newUser = await Admin.create({
-        email,
-        role,
+        email: normalizedEmail,
+        role: "ADMIN",
         password: hashedPassword,
       });
       await newUser.save();
       await sendMail({
-        recipient: email,
+        recipient: normalizedEmail,
         subject: "Welcome to Shop.co – Your Account Has Been Created",
         mail: `
         <h4>Welcome to Shop.co!</h4>
