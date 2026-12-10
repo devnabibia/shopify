@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { ErrorBoundary } from "../../../error/index.js";
 import Transaction from "../../../models/transaction.js";
 import Product from "../../../models/product.js";
+import { User } from "../../../models/auth.js";
 import { Paystack } from "../../../services/paystack.js";
 
 const currency = (process.env.PAYSTACK_CURRENCY || "NGN").toUpperCase();
@@ -116,7 +117,7 @@ export const initializePaystackTransaction = async (req, res, next) => {
     const reference = generateReference();
     const transaction = await Transaction.create({
       reference,
-      email: email.trim().toLowerCase(),
+      email: customer.email,
       amount,
       currency,
       products: orderProducts,
