@@ -10,8 +10,7 @@ import EmptyCart from "./empty-cart";
 import { ProductType } from "../../lib/types";
 import { toast } from "sonner";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { getCurrentToken, getCurrentUser } from "../../lib/api-client";
-import { useClient } from "../../lib/hooks";
+import { getCurrentToken } from "../../lib/api-client";
 import {
   useGenerateTransactionReference,
   useVerifyTransaction,
@@ -22,8 +21,6 @@ import { RiCloseLargeLine, RiHourglass2Fill } from "react-icons/ri";
 
 const Cart = () => {
   const navigate = useNavigate();
-  const clientId = getCurrentUser();
-  const { data: userDetails } = useClient(clientId);
   const [searchParams] = useSearchParams();
   const reference = searchParams.get("reference");
   const { data: transaction } = useVerifyTransaction(reference);
@@ -48,10 +45,6 @@ const Cart = () => {
     return acc + Number(currentValue.price * currentValue.quantity);
   }, 0);
 
-  const discount = cart.reduce((acc, currentValue) => {
-    return acc + Number(currentValue.discount || 0);
-  }, 0);
-
   const deliveryCharge = cart.length > 0 ? DELIVERY_CHARGE : 0;
 
   const total = useMemo(() => subTotal + deliveryCharge, [subTotal, deliveryCharge]);
@@ -67,7 +60,7 @@ const Cart = () => {
       price,
     }));
     generateTransactionReference(
-      { email: userDetails?.user?.email, products },
+      { products },
       {
         onSuccess: (data) => {
           window.location.href = data.data.authorization_url;
@@ -140,10 +133,6 @@ const Cart = () => {
             <div className="flex justify-between items-center">
               <p className="text-black/60">Subtotal</p>
               <p className="font-bold">${subTotal}</p>
-            </div>
-            <div className="flex justify-between">
-              <p className="text-black/60">Discount</p>
-              <p className="font-bold text-[#FF3333]">{discount}</p>
             </div>
             <div className="flex justify-between">
               <p className="text-black/60">Delivery fee</p>
