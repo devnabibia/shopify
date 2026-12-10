@@ -7,7 +7,7 @@ const resetFields = {
 
 const userSchema = mongoose.Schema(
   {
-    email: { type: String, required: [true, "Email cannot be blank"], unique: true, lowercase: true, trim: true },
+    email: { type: String, required: [true, "Email cannot be blank"], lowercase: true, trim: true },
     password: { type: String, required: [true, "Password cannot be blank"] },
     ...resetFields,
   },
@@ -18,7 +18,7 @@ export const User = mongoose.model("User", userSchema);
 
 const adminSchema = mongoose.Schema(
   {
-    email: { type: String, required: [true, "Email cannot be blank"], unique: true, lowercase: true, trim: true },
+    email: { type: String, required: [true, "Email cannot be blank"], lowercase: true, trim: true },
     password: { type: String, required: [true, "Password cannot be blank"] },
     ...resetFields,
     status: { type: String, required: true, enum: ["ACTIVE", "INACTIVE"], default: "ACTIVE" },
