@@ -18,46 +18,62 @@ const verifyWithPaystack = async (reference) => {
 };
 
 const completePaidOrder = async (transaction, payment) => {
-  // The conditional status change makes repeated Paystack webhooks idempotent.
-  const claimed = await Transaction.findOneAndUpdate(
-    { _id: transaction._id, status: { $in: ["AWAITING_PAYMENT", "PENDING"] } },
-    {
-      $set: {
-        status: "SUCCESSFUL",
-        transactionDate: payment.paid_at ? new Date(payment.paid_at) : new Date(),
-        fees: Number(payment.fees || 0) / 100,
-        paymentChannel: payment.channel || payment.authorization?.channel,
-      },
-    },
-    { new: true }
-  );
+  // Claim the payment, reserve all inventory, and mark the order paid in one
+  // MongoDB transaction. This prevents partial stock deductions and makes
+  // duplicate webhook deliveries safe.
+  const session = await mongoose.startSession();
+  let completedOrder = null;
 
-  if (!claimed) return Transaction.findById(transaction._id);
+  try {
+    await session.withTransaction(async () => {
+      const current = await Transaction.findById(transaction._id).session(session);
+      if (!current) return;
 
-  // Reduce inventory only after verified payment. Conditional updates prevent
-  // stock from going negative if two customers purchase the last item together.
-  const changed = [];
-  for (const item of claimed.products) {
-    const product = await Product.findOneAndUpdate(
-      { _id: item._id, quantity: { $gte: item.quantity } },
-      { $inc: { quantity: -item.quantity } },
-      { new: true }
-    );
-    if (!product) {
-      for (const previous of changed) {
-        await Product.updateOne(
-          { _id: previous._id },
-          { $inc: { quantity: previous.quantity } }
-        );
+      if (current.status === "SUCCESSFUL" || current.status === "PAID_REQUIRES_REVIEW") {
+        completedOrder = current;
+        return;
       }
-      claimed.status = "PAID_REQUIRES_REVIEW";
-      await claimed.save();
-      return claimed;
-    }
-    changed.push({ _id: item._id, quantity: item.quantity });
+      if (!["AWAITING_PAYMENT", "PENDING"].includes(current.status)) {
+        completedOrder = current;
+        return;
+      }
+
+      const ids = current.products.map((item) => item._id);
+      const inventory = await Product.find({ _id: { $in: ids } }).session(session);
+      const inventoryById = new Map(inventory.map((item) => [item._id.toString(), item]));
+      const unavailable = current.products.some((item) => {
+        const product = inventoryById.get(item._id.toString());
+        return !product || product.quantity < item.quantity;
+      });
+
+      if (unavailable) {
+        current.status = "PAID_REQUIRES_REVIEW";
+      } else {
+        for (const item of current.products) {
+          const updated = await Product.updateOne(
+            { _id: item._id, quantity: { $gte: item.quantity } },
+            { $inc: { quantity: -item.quantity } },
+            { session }
+          );
+          if (updated.modifiedCount !== 1) {
+            // Abort and let the transaction retry against fresh stock values.
+            throw new Error("Inventory changed while completing the order.");
+          }
+        }
+        current.status = "SUCCESSFUL";
+      }
+
+      current.transactionDate = payment.paid_at ? new Date(payment.paid_at) : new Date();
+      current.fees = Number(payment.fees || 0) / 100;
+      current.paymentChannel = payment.channel || payment.authorization?.channel;
+      await current.save({ session });
+      completedOrder = current;
+    });
+  } finally {
+    await session.endSession();
   }
 
-  return claimed;
+  return completedOrder || Transaction.findById(transaction._id);
 };
 
 export const initializePaystackTransaction = async (req, res, next) => {
