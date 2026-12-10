@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { ErrorBoundary } from "../../error/index.js";
 import bcrypt from "bcryptjs";
 import { Admin } from "../../models/auth.js";
@@ -9,6 +10,16 @@ export const createAdminAccount = async (req, res, next) => {
   try {
     if (typeof email !== "string" || typeof password !== "string" || password.length < 12) {
       return res.status(400).json({ success: false, message: "Use a valid email and a password of at least 12 characters." });
+    }
+    const bootstrapToken = process.env.ADMIN_BOOTSTRAP_TOKEN;
+    const suppliedToken = req.headers["x-admin-bootstrap-token"];
+    if (
+      !bootstrapToken ||
+      typeof suppliedToken !== "string" ||
+      Buffer.byteLength(suppliedToken) !== Buffer.byteLength(bootstrapToken) ||
+      !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(bootstrapToken))
+    ) {
+      return res.status(403).json({ success: false, message: "Administrator bootstrap is not authorized." });
     }
     if (await Admin.countDocuments({}) > 0) {
       return res.status(403).json({ success: false, message: "Administrator registration is closed. Ask an existing administrator to invite you." });
