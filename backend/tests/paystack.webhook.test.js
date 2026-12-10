@@ -52,7 +52,7 @@ test("Paystack webhook rejects stale timestamped signatures", async () => {
 test("Paystack webhook rejects a missing signature", async () => {
   const res = response();
   await handlePaystackWebhook({ headers: {}, body: Buffer.from("{}") }, res, (error) => { throw error; });
-  assert.equal(res.statusCode, 400);
+  assert.equal(res.statusCode, 401);
 });
 
 test("Paystack webhook rejects an invalid signature", async () => {
