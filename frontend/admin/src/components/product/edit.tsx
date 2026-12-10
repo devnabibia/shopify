@@ -77,7 +77,6 @@ const EditProduct = () => {
             name="price"
             label="Product Price (KES)"
             defaultValue={product?.price}
-            label="Product Price"
           />
           <FileInput
             placeholder="Enter product image url"
