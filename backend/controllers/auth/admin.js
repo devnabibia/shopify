@@ -176,7 +176,7 @@ export const forgotPassword = async (req, res, next) => {
     const password = generatePassword();
     const hashPassword = await bcrypt.hash(password, 12);
     const updatedUser = await Admin.findOneAndUpdate(
-      { email },
+      { email: normalizedEmail },
       { $set: { password: hashPassword } },
       { new: true }
     );
@@ -187,7 +187,7 @@ export const forgotPassword = async (req, res, next) => {
       });
     }
     await sendMail({
-      recipient: email,
+      recipient: normalizedEmail,
       subject: "Your Password Has Been Reset",
       mail: `
         <h4>Password Reset Successful</h4>
@@ -214,7 +214,11 @@ export const forgotPassword = async (req, res, next) => {
 export const InviteAdmin = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+    const user = await Admin.findOne({ email: normalizedEmail });
     if (user) {
       return res.status(400).json({
         success: false,
