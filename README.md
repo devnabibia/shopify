@@ -34,10 +34,11 @@
 
 ### Checkout and payment configuration
 
-- Product prices and delivery charges are entered and displayed in USD throughout the storefront and admin experience.
-- Paystack checkout charges customers in KES. Set `PAYSTACK_CURRENCY=KES`.
-- Set `CHECKOUT_EXCHANGE_RATE` to the current number of KES per 1 USD. The example value in `.env.example` is illustrative only; update it before accepting payments because exchange rates change.
-- The backend calculates the order total from MongoDB product prices, adds the USD delivery charge, converts the total to KES, and sends the amount to Paystack in minor units. Browser-supplied prices are never trusted.
+- Product prices, cart totals, delivery charges, order values and Paystack checkout all use Kenyan shillings (KES).
+- Set `PAYSTACK_CURRENCY=KES`.
+- Set `DELIVERY_CHARGE` to your delivery fee in KES. The example value is zero and must be updated to your actual delivery policy before production.
+- The backend calculates the order total from MongoDB product prices and the configured KES delivery charge; browser-supplied prices are never trusted.
+- Paystack amounts are sent in the smallest currency unit (KES × 100).
 - Payment confirmation and stock deduction use MongoDB transactions. Use MongoDB Atlas or another replica-set/sharded MongoDB deployment; a standalone MongoDB server does not support this operation.
 - Paystack webhooks must point to `/webhook/paystack`. The server verifies the webhook signature and independently verifies the transaction with Paystack before marking an order paid.
 - If payment succeeds but stock is insufficient, the order is marked `PAID_REQUIRES_REVIEW` rather than silently overselling inventory.
