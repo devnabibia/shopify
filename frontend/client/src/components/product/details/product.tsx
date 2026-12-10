@@ -8,7 +8,9 @@ import { useParams } from "react-router";
 import { useCartStore } from "../../store";
 import { toast } from "sonner";
 
-const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Product = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
+const Product = () => {
   const { id } = useParams();
   const { data: product, isLoading } = useGetProductDetails(id);
   const [count, setCount] = useState(1);
