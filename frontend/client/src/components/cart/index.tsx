@@ -19,7 +19,9 @@ import ModalComponent from "../micro/modal";
 import { IoBagCheckSharp } from "react-icons/io5";
 import { RiCloseLargeLine, RiHourglass2Fill, RiAlertLine } from "react-icons/ri";
 
-const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Cart = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
+const Cart = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reference = searchParams.get("reference");
