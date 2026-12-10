@@ -25,6 +25,13 @@
 
 ---
 
+### Account security and password resets
+
+- Password reset links are sent by email; passwords are never emailed in plain text.
+- Reset tokens are stored as SHA-256 hashes, expire after 15 minutes, and can be used only once.
+- Configure `CLIENT_APP_URL` and `ADMIN_APP_URL` to the public storefront and admin origins. These URLs are used to build the reset links.
+- Configure `EMAIL`, `PASSWORD`, and optionally `MAIL_FROM` for SMTP delivery. Use an email-provider app password or SMTP credential, not your normal mailbox password.
+
 ### Checkout and payment configuration
 
 - Checkout prices are recalculated from MongoDB product records; the browser-supplied product prices are never trusted.
