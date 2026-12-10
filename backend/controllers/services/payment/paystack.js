@@ -1,38 +1,148 @@
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import { ErrorBoundary } from "../../../error/index.js";
 import Transaction from "../../../models/transaction.js";
+import Product from "../../../models/product.js";
 import { Paystack } from "../../../services/paystack.js";
 
+const currency = (process.env.PAYSTACK_CURRENCY || "NGN").toUpperCase();
+const exchangeRate = Number(process.env.CHECKOUT_EXCHANGE_RATE || 1500);
+const deliveryCharge = Number(process.env.DELIVERY_CHARGE || 5);
+
+const toMinorUnits = (majorAmount) => Math.round(majorAmount * 100);
+
+const verifyWithPaystack = async (reference) => {
+  const result = await Paystack.transaction.verify({ reference });
+  return result.data;
+};
+
+const completePaidOrder = async (transaction, payment) => {
+  // The conditional status change makes repeated Paystack webhooks idempotent.
+  const claimed = await Transaction.findOneAndUpdate(
+    { _id: transaction._id, status: { $in: ["AWAITING_PAYMENT", "PENDING"] } },
+    {
+      $set: {
+        status: "SUCCESSFUL",
+        transactionDate: payment.paid_at ? new Date(payment.paid_at) : new Date(),
+        fees: Number(payment.fees || 0) / 100,
+        paymentChannel: payment.channel || payment.authorization?.channel,
+      },
+    },
+    { new: true }
+  );
+
+  if (!claimed) return Transaction.findById(transaction._id);
+
+  // Reduce inventory only after verified payment. Conditional updates prevent
+  // stock from going negative if two customers purchase the last item together.
+  const changed = [];
+  for (const item of claimed.products) {
+    const product = await Product.findOneAndUpdate(
+      { _id: item._id, quantity: { $gte: item.quantity } },
+      { $inc: { quantity: -item.quantity } },
+      { new: true }
+    );
+    if (!product) {
+      for (const previous of changed) {
+        await Product.updateOne(
+          { _id: previous._id },
+          { $inc: { quantity: previous.quantity } }
+        );
+      }
+      claimed.status = "PAID_REQUIRES_REVIEW";
+      await claimed.save();
+      return claimed;
+    }
+    changed.push({ _id: item._id, quantity: item.quantity });
+  }
+
+  return claimed;
+};
+
 export const initializePaystackTransaction = async (req, res, next) => {
-  const reference = generateReference();
   try {
-    const { amount, email, products } = req.body;
-    const transaction = new Transaction({
+    const userId = req.user?.userId;
+    const { products } = req.body;
+    if (!userId) return res.status(401).json({ message: "Please sign in to checkout." });
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(401).json({ message: "Invalid customer session." });
+    }
+    if (!Array.isArray(products) || products.length === 0 || products.length > 50) {
+      return res.status(400).json({ message: "Your cart is empty or contains too many items." });
+    }
+    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0 || !Number.isFinite(deliveryCharge) || deliveryCharge < 0) {
+      return res.status(500).json({ message: "Checkout pricing is not configured correctly." });
+    }
+
+    const quantities = new Map();
+    for (const item of products) {
+      if (!mongoose.Types.ObjectId.isValid(item?._id) || !Number.isInteger(item?.quantity) || item.quantity < 1 || item.quantity > 100) {
+        return res.status(400).json({ message: "One or more cart items are invalid." });
+      }
+      quantities.set(item._id, (quantities.get(item._id) || 0) + item.quantity);
+    }
+
+    const productIds = [...quantities.keys()];
+    const databaseProducts = await Product.find({ _id: { $in: productIds } });
+    if (databaseProducts.length !== productIds.length) {
+      return res.status(400).json({ message: "One or more products are no longer available." });
+    }
+
+    let subtotal = 0;
+    const orderProducts = [];
+    for (const product of databaseProducts) {
+      const quantity = quantities.get(product._id.toString());
+      if (!Number.isFinite(product.price) || product.price < 0 || product.quantity < quantity) {
+        return res.status(409).json({ message: `${product.name} does not have enough stock.` });
+      }
+      subtotal += product.price * quantity;
+      orderProducts.push({
+        _id: product._id,
+        name: product.name,
+        quantity,
+        price: product.price,
+      });
+    }
+
+    // Prices in the storefront are displayed in dollars. Convert on the server
+    // using the configured rate; the browser never supplies the amount to charge.
+    const storefrontTotal = subtotal + deliveryCharge;
+    const amount = toMinorUnits(storefrontTotal * exchangeRate) / 100;
+    const email = req.body.email;
+    if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: "A valid checkout email is required." });
+    }
+
+    const reference = generateReference();
+    const transaction = await Transaction.create({
       reference,
-      email,
-      amount: Number(amount),
-      products,
+      email: email.trim().toLowerCase(),
+      amount,
+      currency,
+      products: orderProducts,
       status: "AWAITING_PAYMENT",
-      userId: req?.user?.userId,
+      userId,
     });
-    await transaction.save();
 
-    const clientBaseUrl =
-      process.env.NODE_ENV === "development"
-        ? "http://localhost:5173"
-        : process.env.FRONTENDCLIENTURL;
-
-    const callbackUrl = `${clientBaseUrl}/cart`;
-
-    const paystack = await Paystack.transaction.initialize({
-      amount: Number(amount) * 100,
-      email,
-      reference,
-      callback_url: callbackUrl,
-    });
-    res.status(200).json(paystack.data);
+    try {
+      const clientBaseUrl = process.env.FRONTENDCLIENTURL;
+      if (!clientBaseUrl && process.env.NODE_ENV === "production") {
+        throw new Error("FRONTENDCLIENTURL is not configured.");
+      }
+      const paystack = await Paystack.transaction.initialize({
+        amount: toMinorUnits(amount),
+        email: transaction.email,
+        reference,
+        currency,
+        callback_url: `${clientBaseUrl || "http://localhost:5173"}/cart`,
+      });
+      return res.status(200).json(paystack.data);
+    } catch (error) {
+      await Transaction.updateOne({ _id: transaction._id, status: "AWAITING_PAYMENT" }, { $set: { status: "FAILED" } });
+      throw error;
+    }
   } catch (error) {
-    next(new ErrorBoundary("Unable initialize paystack transaction", 500));
+    return next(new ErrorBoundary(error?.message || "Unable to initialize payment", 500));
   }
 };
 
@@ -42,25 +152,13 @@ export const handlePaystackWebhook = async (req, res, next) => {
     const secretKey = process.env.PAYSTACK_SECRET_KEY;
     const rawBody = req.body;
 
-    if (!secretKey) {
-      return res.status(503).json({ message: "Payment webhook is not configured." });
-    }
+    if (!secretKey) return res.status(503).json({ message: "Payment webhook is not configured." });
+    if (!signature || !Buffer.isBuffer(rawBody)) return res.status(400).json({ message: "Invalid webhook request." });
 
-    if (!signature || !Buffer.isBuffer(rawBody)) {
-      return res.status(400).json({ message: "Invalid webhook request." });
-    }
-
-    const expectedSignature = crypto
-      .createHmac("sha512", secretKey)
-      .update(rawBody)
-      .digest("hex");
+    const expectedSignature = crypto.createHmac("sha512", secretKey).update(rawBody).digest("hex");
     const received = Buffer.from(signature, "utf8");
     const expected = Buffer.from(expectedSignature, "utf8");
-
-    if (
-      received.length !== expected.length ||
-      !crypto.timingSafeEqual(received, expected)
-    ) {
+    if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
       return res.sendStatus(401);
     }
 
@@ -70,31 +168,24 @@ export const handlePaystackWebhook = async (req, res, next) => {
     } catch {
       return res.status(400).json({ message: "Invalid webhook payload." });
     }
-
-    if (event.event !== "charge.success") {
-      return res.sendStatus(200);
-    }
+    if (event.event !== "charge.success") return res.sendStatus(200);
 
     const reference = event.data?.reference;
     if (!reference) return res.sendStatus(400);
+    const transaction = await Transaction.findOne({ reference });
+    if (!transaction) return res.sendStatus(404);
 
-    const verification = await Paystack.transaction.verify({ reference });
-    if (verification.data.status !== "success") {
-      return res.sendStatus(200);
+    const payment = await verifyWithPaystack(reference);
+    if (
+      payment.status !== "success" ||
+      payment.reference !== reference ||
+      payment.currency !== transaction.currency ||
+      Number(payment.amount) !== toMinorUnits(transaction.amount)
+    ) {
+      return res.status(400).json({ message: "Payment details do not match the order." });
     }
 
-    const transaction = await Transaction.findOneAndUpdate(
-      { reference },
-      {
-        status: "SUCCESSFUL",
-        transactionDate: event.data.paid_at,
-        fees: event.data.fees / 100,
-        paymentChannel: event.data.authorization?.channel,
-      },
-      { new: true }
-    );
-
-    if (!transaction) return res.sendStatus(404);
+    await completePaidOrder(transaction, payment);
     return res.sendStatus(200);
   } catch (error) {
     return next(new ErrorBoundary("Webhook processing error", 500));
@@ -104,36 +195,46 @@ export const handlePaystackWebhook = async (req, res, next) => {
 export const verifyPaystackTransaction = async (req, res, next) => {
   try {
     const { reference } = req.params;
-    const response = await Paystack.transaction.verify({ reference });
-    if (response.data.status === "success") {
-      res.status(200).json({
+    const userId = req.user?.userId;
+    const transaction = await Transaction.findOne({ reference, userId });
+    if (!transaction) return res.status(404).json({ status: "failed", message: "Transaction not found." });
+
+    const payment = await verifyWithPaystack(reference);
+    if (
+      payment.status === "success" &&
+      payment.reference === reference &&
+      payment.currency === transaction.currency &&
+      Number(payment.amount) === toMinorUnits(transaction.amount)
+    ) {
+      const completed = await completePaidOrder(transaction, payment);
+      if (completed.status === "PAID_REQUIRES_REVIEW") {
+        return res.status(200).json({ status: "review", message: "Payment received; order requires stock review." });
+      }
+      return res.status(200).json({
         status: "success",
         message: "Payment successfully completed",
         data: {
-          status: response.data.status,
-          amount: response.data.amount / 100,
-          channel: response.data.channel,
-          currency: response.data.currency,
-          fees: response.data.fees / 100,
-          transactionDate: response.data.paid_at,
-          email: response.data.customer.email,
+          status: "success",
+          amount: transaction.amount,
+          channel: payment.channel,
+          currency: transaction.currency,
+          fees: Number(payment.fees || 0) / 100,
+          transactionDate: payment.paid_at,
+          email: transaction.email,
         },
       });
-    } else if (response.data.status === "pending") {
-      res.status(200).json({ status: "pending", message: "Payment pending" });
-    } else {
-      res.status(400).json({ status: "failed", message: "Payment failed" });
     }
+    if (payment.status === "pending") {
+      return res.status(200).json({ status: "pending", message: "Payment pending" });
+    }
+    if (["failed", "abandoned"].includes(payment.status)) {
+      await Transaction.updateOne({ _id: transaction._id, status: "AWAITING_PAYMENT" }, { $set: { status: "FAILED" } });
+      return res.status(200).json({ status: "failed", message: "Payment failed." });
+    }
+    return res.status(200).json({ status: "pending", message: "Payment is being confirmed." });
   } catch (error) {
-    next(new ErrorBoundary("Unable to verify transaction", 500));
+    return next(new ErrorBoundary("Unable to verify transaction", 500));
   }
 };
 
-const generateReference = () => {
-  const date = new Date()
-    .toISOString()
-    .replace(/[-:.TZ]/g, "")
-    .slice(0, 6);
-  const random = Math.floor(100000 + Math.random() * 900000);
-  return `SC${date}${random}`;
-};
+const generateReference = () => `SC${Date.now()}${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
