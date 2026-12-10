@@ -5,9 +5,8 @@ import session from "express-session";
 import swaggerUi from "swagger-ui-express";
 import mongoose from "mongoose";
 
-
 import { connectDatabase } from "./config/db.js";
-import router from "./routes/product.js";
+import router, { getProductDetails, getProducts } from "./routes/product.js";
 import newsLetterRouter from "./routes/newsletter.js";
 import reviewRouter from "./routes/review.js";
 import clientAuthRouter from "./routes/auth/client.js";
@@ -15,7 +14,7 @@ import adminAuthRouter from "./routes/auth/admin.js";
 import paymentRouter from "./routes/payment.js";
 import transactionRouter from "./routes/transaction.js";
 import orderRouter from "./routes/order.js";
-import { authenticateRequest } from "./controllers/auth/global.js";
+import { authenticateRequest, requireAdmin } from "./controllers/auth/global.js";
 import { handlePaystackWebhook } from "./controllers/services/payment/paystack.js";
 import swaggerDocument from "./swagger-output.json" with { type: "json" };
 
@@ -81,13 +80,16 @@ app.get("/health", (_req, res) => {
 app.use("/api/auth", clientAuthRouter);
 app.use("/api/auth/admin", adminAuthRouter);
 app.use("/api", newsLetterRouter);
-app.use("/api/products", router);
-app.use("/api/auth", transactionRouter);
-app.use("/api/auth", orderRouter);
+
+// Public catalogue is read-only. Product changes require an active admin session.
+app.get("/api/products", getProducts);
+app.get("/api/products/:id", getProductDetails);
+app.use("/api/auth/products", authenticateRequest, requireAdmin, router);
+
+app.use("/api/auth", authenticateRequest, orderRouter);
 app.use("/api", reviewRouter);
 app.use("/api/auth", authenticateRequest, paymentRouter);
-app.use("/api/auth/products", authenticateRequest, router);
-app.use("/api/auth/admin", authenticateRequest, transactionRouter);
+app.use("/api/auth/admin", authenticateRequest, requireAdmin, transactionRouter);
 
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
