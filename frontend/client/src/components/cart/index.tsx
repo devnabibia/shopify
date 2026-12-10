@@ -54,9 +54,7 @@ const Cart = () => {
 
   const deliveryCharge = cart.length > 0 ? DELIVERY_CHARGE : 0;
 
-  const total = useMemo(() => {
-    return subTotal + deliveryCharge - discount;
-  }, [subTotal, discount]);
+  const total = useMemo(() => subTotal + deliveryCharge, [subTotal, deliveryCharge]);
 
   const handleCheckout = () => {
     if (!getCurrentToken()) {
@@ -68,9 +66,8 @@ const Cart = () => {
       quantity,
       price,
     }));
-    const amount = total * 1500;
     generateTransactionReference(
-      { email: userDetails?.user?.email, amount, products },
+      { email: userDetails?.user?.email, products },
       {
         onSuccess: (data) => {
           window.location.href = data.data.authorization_url;
