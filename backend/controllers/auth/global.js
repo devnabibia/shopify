@@ -25,6 +25,13 @@ export const requireAdmin = async (req, res, next) => {
   }
 };
 
+export const requireSuperAdmin = (req, res, next) => {
+  if (req.admin?.role !== "SUPER_ADMIN") {
+    return res.status(403).json({ message: "Super Admin access required." });
+  }
+  return next();
+};
+
 export const createToken = (userId) => {
   return jwt.sign({ userId }, process.env.JWT_SECRET, {
     expiresIn: "1d",
