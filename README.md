@@ -25,6 +25,16 @@
 
 ---
 
+### Checkout and payment configuration
+
+- Checkout prices are recalculated from MongoDB product records; the browser-supplied product prices are never trusted.
+- Set `PAYSTACK_CURRENCY` to the currency enabled for your Paystack account.
+- Set `CHECKOUT_EXCHANGE_RATE` to the current number of Paystack currency units per one storefront USD. The sample value is only a placeholder and must be checked before accepting real payments.
+- `DELIVERY_CHARGE` is configured in storefront USD.
+- Payment confirmation and stock deduction use MongoDB transactions. Use MongoDB Atlas or another replica-set/sharded MongoDB deployment; a standalone MongoDB server does not support this operation.
+- Paystack webhooks must point to `/webhook/paystack`. The server verifies the webhook signature and independently verifies the transaction with Paystack before marking an order paid.
+- If payment succeeds but stock is insufficient, the order is marked `PAID_REQUIRES_REVIEW` rather than silently overselling inventory.
+
 ## ⚙️ Features
 
 ### Backend Application 
