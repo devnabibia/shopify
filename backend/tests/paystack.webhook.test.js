@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 process.env.PAYSTACK_SECRET_KEY = "test-paystack-secret";
+process.env.PAYSTACK_WEBHOOK_SECRET = "whsec_test-webhook-secret";
 const { handlePaystackWebhook, verifyPaystackTransaction } = await import("../controllers/services/payment/paystack.js");
 const mongoose = (await import("mongoose")).default;
 const Transaction = (await import("../models/transaction.js")).default;
@@ -18,6 +19,35 @@ const response = () => ({
 
 const signatureFor = (body) =>
   crypto.createHmac("sha512", process.env.PAYSTACK_SECRET_KEY).update(body).digest("hex");
+
+const modernSignatureFor = (body, timestamp = Math.floor(Date.now() / 1000)) => {
+  const signature = crypto.createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(`${timestamp}.`).update(body).digest("hex");
+  return `t=${timestamp},v1=whk_test:${signature}`;
+};
+
+test("Paystack webhook accepts the timestamped signing-secret header", async () => {
+  const body = Buffer.from(JSON.stringify({ event: "transfer.success" }));
+  const res = response();
+  await handlePaystackWebhook(
+    { headers: { "paystack-signature": modernSignatureFor(body) }, body },
+    res,
+    (error) => { throw error; }
+  );
+  assert.equal(res.statusCode, 200);
+});
+
+test("Paystack webhook rejects stale timestamped signatures", async () => {
+  const body = Buffer.from(JSON.stringify({ event: "transfer.success" }));
+  const staleTimestamp = Math.floor(Date.now() / 1000) - 301;
+  const res = response();
+  await handlePaystackWebhook(
+    { headers: { "paystack-signature": modernSignatureFor(body, staleTimestamp) }, body },
+    res,
+    (error) => { throw error; }
+  );
+  assert.equal(res.statusCode, 401);
+});
 
 test("Paystack webhook rejects a missing signature", async () => {
   const res = response();
