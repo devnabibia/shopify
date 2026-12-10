@@ -7,7 +7,14 @@ import { sendMail } from "../services/mail/index.js";
 export const createAdminAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    let admin = await Admin.findOne({ email });
+    if (typeof email !== "string" || typeof password !== "string" || password.length < 12) {
+      return res.status(400).json({ success: false, message: "Use a valid email and a password of at least 12 characters." });
+    }
+    if (await Admin.countDocuments({}) > 0) {
+      return res.status(403).json({ success: false, message: "Administrator registration is closed. Ask an existing administrator to invite you." });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    let admin = await Admin.findOne({ email: normalizedEmail });
     if (admin) {
       return res.status(400).json({
         success: false,
@@ -15,7 +22,7 @@ export const createAdminAccount = async (req, res, next) => {
       });
     } else {
       const hashPassword = await bcrypt.hash(password, 12);
-      const newUser = new Admin({ email, password: hashPassword });
+      const newUser = new Admin({ email: normalizedEmail, password: hashPassword, role: "SUPER_ADMIN" });
       await newUser.save();
       res.status(201).json({
         success: true,
@@ -30,7 +37,8 @@ export const createAdminAccount = async (req, res, next) => {
 export const loginAdminAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    const admin = await Admin.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const admin = await Admin.findOne({ email: normalizedEmail });
     if (!admin) {
       return res.status(400).json({
         success: false,
@@ -44,8 +52,8 @@ export const loginAdminAccount = async (req, res, next) => {
       });
     }
     const isValid = await bcrypt.compare(password, admin.password);
-    const token = createToken(admin._id);
     if (isValid) {
+      const token = createToken(admin._id);
       res.status(200).json({
         success: true,
         message: "Login successful",
