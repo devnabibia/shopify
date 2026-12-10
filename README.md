@@ -7,7 +7,7 @@
 ## 🔗 Live Applications
 
 - **Client Application**: [https://shop-co-ecommerce-store.vercel.app](https://shop-co-ecommerce-store.vercel.app)  
-  For browsing products, managing carts, making purchasees and viewing orders.
+  For browsing products, managing carts, making purchases and viewing orders.
 
 - **Admin Application**: [https://shop-co-ecommerce-store-admin.vercel.app](https://shop-co-ecommerce-store-admin.vercel.app)  
   For managing inventory & transactions.
@@ -34,10 +34,10 @@
 
 ### Checkout and payment configuration
 
-- Checkout prices are recalculated from MongoDB product records; the browser-supplied product prices are never trusted.
-- Set `PAYSTACK_CURRENCY` to the currency enabled for your Paystack account.
-- Set `CHECKOUT_EXCHANGE_RATE` to the current number of Paystack currency units per one storefront USD. The sample value is only a placeholder and must be checked before accepting real payments.
-- `DELIVERY_CHARGE` is configured in storefront USD.
+- Product prices and delivery charges are entered and displayed in USD throughout the storefront and admin experience.
+- Paystack checkout charges customers in KES. Set `PAYSTACK_CURRENCY=KES`.
+- Set `CHECKOUT_EXCHANGE_RATE` to the current number of KES per 1 USD. The example value in `.env.example` is illustrative only; update it before accepting payments because exchange rates change.
+- The backend calculates the order total from MongoDB product prices, adds the USD delivery charge, converts the total to KES, and sends the amount to Paystack in minor units. Browser-supplied prices are never trusted.
 - Payment confirmation and stock deduction use MongoDB transactions. Use MongoDB Atlas or another replica-set/sharded MongoDB deployment; a standalone MongoDB server does not support this operation.
 - Paystack webhooks must point to `/webhook/paystack`. The server verifies the webhook signature and independently verifies the transaction with Paystack before marking an order paid.
 - If payment succeeds but stock is insufficient, the order is marked `PAID_REQUIRES_REVIEW` rather than silently overselling inventory.
