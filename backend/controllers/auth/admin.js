@@ -3,7 +3,6 @@ import { ErrorBoundary } from "../../error/index.js";
 import bcrypt from "bcryptjs";
 import { Admin } from "../../models/auth.js";
 import { createToken } from "./global.js";
-import { generatePassword } from "../../utils.js";
 import { sendMail } from "../services/mail/index.js";
 export const createAdminAccount = async (req, res, next) => {
   const { email, password } = req.body;
@@ -160,54 +159,58 @@ export const enableUser = async (req, res, next) => {
 };
 
 export const forgotPassword = async (req, res, next) => {
-  const { email } = req.body;
+  const normalizedEmail = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   try {
-    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-    if (!normalizedEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
-      return res.status(400).json({ success: false, message: "Enter a valid email address." });
-    }
-    const user = await Admin.findOne({ email: normalizedEmail });
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
+    const admin = await Admin.findOne({ email: normalizedEmail });
+    const message = "If an administrator account exists for that email, password reset instructions will be sent.";
+    if (!admin) return res.status(200).json({ success: true, message });
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    admin.resetPasswordToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    admin.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+    await admin.save();
+
+    const appUrl = (process.env.ADMIN_APP_URL || process.env.FRONTENDADMINURL || "").split(",")[0].trim().replace(/\/$/, "");
+    if (!appUrl) throw new Error("ADMIN_APP_URL is not configured.");
+    const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    try {
+      await sendMail({
+        recipient: normalizedEmail,
+        subject: "Reset your Shop.co administrator password",
+        mail: `<h2>Administrator password reset</h2><p>Use the link below to choose a new password. This link expires in 15 minutes and can only be used once.</p><p><a href="${resetUrl}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
       });
+    } catch (mailError) {
+      admin.resetPasswordToken = null;
+      admin.resetPasswordExpires = null;
+      await admin.save();
+      throw mailError;
     }
-    const password = generatePassword();
-    const hashPassword = await bcrypt.hash(password, 12);
-    const updatedUser = await Admin.findOneAndUpdate(
-      { email: normalizedEmail },
-      { $set: { password: hashPassword } },
-      { new: true }
-    );
-    if (!updatedUser) {
-      res.status(500).json({
-        success: false,
-        message: "Unable to update password",
-      });
-    }
-    await sendMail({
-      recipient: normalizedEmail,
-      subject: "Your Password Has Been Reset",
-      mail: `
-        <h4>Password Reset Successful</h4>
-        <p>Your password has been successfully reset.</p>
-        <p><strong>New Password:</strong> ${password}</p>
-        <p>Please use this password to <span><a href="https://shop-co-ecommerce-store.vercel.app/login">log into your account</a></span>.</p>
-        <p>If you did not request this reset, please contact our support team immediately.</p>
-        <p>Best regards,<br>Team <a href="https://shop-co-ecommerce-store.vercel.app" target="_blank" rel="noopener noreferrer">Shop.co</a></p>`,
-    });
-    res.status(200).json({
-      success: true,
-      message:
-        "Your password has been reset. Check your email to find your new password.",
-    });
+    return res.status(200).json({ success: true, message });
   } catch (error) {
-    next(
-      new ErrorBoundary(
-        error?.response?.data?.message ?? "Unable to reset password"
-      )
-    );
+    return next(new ErrorBoundary("Unable to send password reset instructions", 500));
+  }
+};
+
+export const resetPassword = async (req, res, next) => {
+  const { token, password } = req.body;
+  try {
+    if (typeof token !== "string" || typeof password !== "string" || password.length < 12) {
+      return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 12 characters." });
+    }
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const admin = await Admin.findOne({
+      resetPasswordToken: tokenHash,
+      resetPasswordExpires: { $gt: new Date() },
+    }).select("+resetPasswordToken +resetPasswordExpires");
+    if (!admin) return res.status(400).json({ success: false, message: "This password reset link is invalid or has expired. Request a new one." });
+
+    admin.password = await bcrypt.hash(password, 12);
+    admin.resetPasswordToken = null;
+    admin.resetPasswordExpires = null;
+    await admin.save();
+    return res.status(200).json({ success: true, message: "Password updated. You can now sign in." });
+  } catch (error) {
+    return next(new ErrorBoundary("Unable to reset password", 500));
   }
 };
 
