@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 process.env.PAYSTACK_SECRET_KEY = "test-paystack-secret";
-const { handlePaystackWebhook } = await import("../controllers/services/payment/paystack.js");
+const { handlePaystackWebhook, verifyPaystackTransaction } = await import("../controllers/services/payment/paystack.js");
+const mongoose = (await import("mongoose")).default;
+const Transaction = (await import("../models/transaction.js")).default;
+const { Paystack } = await import("../services/paystack.js");
 
 const response = () => ({
   statusCode: 200,
@@ -41,4 +44,95 @@ test("Paystack webhook acknowledges unrelated events without processing payment"
   const res = response();
   await handlePaystackWebhook({ headers: { "x-paystack-signature": signatureFor(body) }, body }, res, (error) => { throw error; });
   assert.equal(res.statusCode, 200);
+});
+
+test("verified payment for a previously failed order is sent to manual review", async () => {
+  const originals = {
+    findOne: Transaction.findOne,
+    findById: Transaction.findById,
+    startSession: mongoose.startSession,
+    verify: Paystack.transaction.verify,
+  };
+  const current = {
+    _id: "order-1",
+    status: "FAILED",
+    products: [],
+    save: async () => { current.saved = true; },
+  };
+  Transaction.findOne = async () => current;
+  Transaction.findById = () => ({ session: async () => current });
+  mongoose.startSession = async () => ({
+    withTransaction: async (callback) => callback(),
+    endSession: async () => {},
+  });
+  Paystack.transaction.verify = async () => ({
+    data: {
+      status: "success",
+      reference: "ref-1",
+      currency: "NGN",
+      amount: 12500,
+      paid_at: "2026-12-10T12:00:00.000Z",
+      fees: 200,
+      channel: "card",
+    },
+  });
+  try {
+    const res = response();
+    await verifyPaystackTransaction(
+      { params: { reference: "ref-1" }, user: { userId: "customer-1" } },
+      res,
+      (error) => { throw error; }
+    );
+    assert.equal(current.status, "PAID_REQUIRES_REVIEW");
+    assert.equal(current.saved, true);
+    assert.equal(res.body.status, "review");
+  } finally {
+    Transaction.findOne = originals.findOne;
+    Transaction.findById = originals.findById;
+    mongoose.startSession = originals.startSession;
+    Paystack.transaction.verify = originals.verify;
+  }
+});
+
+test("duplicate verification of an already successful order remains successful", async () => {
+  const originals = {
+    findOne: Transaction.findOne,
+    findById: Transaction.findById,
+    startSession: mongoose.startSession,
+    verify: Paystack.transaction.verify,
+  };
+  const current = {
+    _id: "order-2",
+    status: "SUCCESSFUL",
+    products: [],
+  };
+  Transaction.findOne = async () => current;
+  Transaction.findById = () => ({ session: async () => current });
+  mongoose.startSession = async () => ({
+    withTransaction: async (callback) => callback(),
+    endSession: async () => {},
+  });
+  Paystack.transaction.verify = async () => ({
+    data: {
+      status: "success",
+      reference: "ref-2",
+      currency: "NGN",
+      amount: 12500,
+    },
+  });
+  try {
+    const res = response();
+    await verifyPaystackTransaction(
+      { params: { reference: "ref-2" }, user: { userId: "customer-2" } },
+      res,
+      (error) => { throw error; }
+    );
+    assert.equal(current.status, "SUCCESSFUL");
+    assert.equal(res.body.status, "success");
+  } finally {
+    Transaction.findOne = originals.findOne;
+    Transaction.findById = originals.findById;
+    mongoose.startSession = originals.startSession;
+    Paystack.transaction.verify = originals.verify;
+  }
 });
