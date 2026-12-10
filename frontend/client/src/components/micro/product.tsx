@@ -2,7 +2,10 @@ import { Link } from "react-router";
 import { IoIosStar } from "react-icons/io";
 import { ProductType } from "../../lib/types";
 
-const formatKes = (amount: number) =>\n  new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\ntype ProductProps = {
+const formatKes = (amount: number) =>
+  new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
+type ProductProps = {
   product: ProductType;
 };
 
