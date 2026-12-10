@@ -4,6 +4,7 @@ import {
   disableUser,
   enableUser,
   forgotPassword,
+  resetPassword,
   getAllUsers,
   InviteAdmin,
   loginAdminAccount,
@@ -17,6 +18,7 @@ const router = express.Router();
 router.post("/signup", createAdminAccount);
 router.post("/login", loginAdminAccount);
 router.post("/forgotPassword", forgotPassword);
+router.post("/resetPassword", resetPassword);
 router.post("/invite", authenticateRequest, requireAdmin, requireSuperAdmin, InviteAdmin);
 router.get("/users", authenticateRequest, requireAdmin, getAllUsers);
 router.post("/disableUser", authenticateRequest, requireAdmin, requireSuperAdmin, disableUser);
