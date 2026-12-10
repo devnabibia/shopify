@@ -3,7 +3,9 @@ import { useGetAllProducts } from "../../lib/hooks/product";
 import Skeleton from "@mui/material/Skeleton";
 import Button from "../micro/button";
 import { adminAuth } from "../../lib/hooks";
-const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Dashboard = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
+const Dashboard = () => {
   const { data, isLoading } = useGetAllProducts();
   return (
     <section className="overflow-hidden w-full">
