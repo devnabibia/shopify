@@ -8,7 +8,7 @@ import { useNavigate, useParams } from "react-router";
 import { useState } from "react";
 import DialogComponent from "../../micro/dialog";
 
-const Product = () => {
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);\n\nconst Product = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { mutate: deleteProductMutation, isPending } = useDeleteProduct(id);
@@ -29,11 +29,11 @@ const Product = () => {
       <div className="space-y-4">
         <h3 className="sm:text-3xl text-lg font-bold">{product.name}</h3>
         <p className="font-bold flex gap-3 md:text-xl text-base">
-          ${product.price - (product.discount || 0)}
+          {formatKes(product.price - (product.discount || 0))}
           {product.discount && (
             <>
               <span className="line-through text-black/60">
-                ${product.price}
+                {formatKes(product.price)}
               </span>
               <span className="bg-[#FF3333]/10 text-[#FF3333] text-xs flex justify-center items-center p-2 rounded-full w-14 h-7">
                 -{product.discount}%
