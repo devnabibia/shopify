@@ -5,10 +5,14 @@ import Product from "../models/product.js";
 export const getOrders = async (req, res, next) => {
   const { userId } = req.params;
   try {
+    if (!req.user?.userId || req.user.userId !== userId) {
+      return res.status(403).json({ success: false, message: "You can only view your own orders." });
+    }
+
     const orders = await Transaction.find({
-      userId,
+      userId: req.user.userId,
       status: "SUCCESSFUL",
-    }).sort({ created: -1 });
+    }).sort({ createdAt: -1 });
 
     const products = orders.flatMap((order) =>
       (order.products || []).map((product) => ({
@@ -19,30 +23,27 @@ export const getOrders = async (req, res, next) => {
     );
 
     const productIds = [...new Set(products.map((product) => product._id))];
-
-    // Fetch product details including images
     const productsWithDetails = await Product.find(
       { _id: { $in: productIds } },
       { name: 1, price: 1, image: 1 }
     ).lean();
 
-    // Create a map for quick lookup
     const productMap = {};
     productsWithDetails.forEach((product) => {
       productMap[product._id.toString()] = product;
     });
 
-    const AllProducts = products.map((product) => ({
-      ...(product.toObject ? product.toObject() : product),
+    const allProducts = products.map((product) => ({
+      ...product,
       image: productMap[product._id.toString()]?.image || null,
     }));
 
-    res.status(200).json({
+    return res.status(200).json({
       status: true,
       message: "Orders fetched successfully",
-      data: AllProducts,
+      data: allProducts,
     });
   } catch (error) {
-    next(new ErrorBoundary("Unable to fetch orders", 500));
+    return next(new ErrorBoundary("Unable to fetch orders", 500));
   }
 };
