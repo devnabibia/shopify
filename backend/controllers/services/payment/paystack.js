@@ -109,9 +109,9 @@ export const initializePaystackTransaction = async (req, res, next) => {
     // using the configured rate; the browser never supplies the amount to charge.
     const storefrontTotal = subtotal + deliveryCharge;
     const amount = toMinorUnits(storefrontTotal * exchangeRate) / 100;
-    const email = req.body.email;
-    if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ message: "A valid checkout email is required." });
+    const customer = await User.findById(userId).select("email");
+    if (!customer?.email) {
+      return res.status(404).json({ message: "Customer account was not found." });
     }
 
     const reference = generateReference();
