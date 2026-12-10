@@ -15,4 +15,5 @@ router.post("/", createProduct);
 router.delete("/:id", deleteProduct);
 router.patch("/:id", updateProduct);
 
+export { getProducts, getProductDetails };
 export default router;
