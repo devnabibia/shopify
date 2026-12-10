@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import Button from "../micro/button";
-import { DELIVERY_CHARGE } from "../utils/constants";
 import { FaPlus } from "react-icons/fa6";
 import { FaMinus } from "react-icons/fa6";
 import { RiDeleteBin5Fill } from "react-icons/ri";
@@ -13,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { getCurrentToken } from "../../lib/api-client";
 import {
   useGenerateTransactionReference,
+  useGetCheckoutConfig,
   useVerifyTransaction,
 } from "../../lib/hooks/transaction";
 import ModalComponent from "../micro/modal";
@@ -26,6 +26,7 @@ const Cart = () => {
   const [searchParams] = useSearchParams();
   const reference = searchParams.get("reference");
   const { data: transaction } = useVerifyTransaction(reference);
+  const { data: checkoutConfig, isLoading: isPricingLoading, isError: pricingError } = useGetCheckoutConfig();
   const { cart, removeFromCart, updateCart, clearCart } = useCartStore();
   const { mutate: generateTransactionReference, isPending } =
     useGenerateTransactionReference();
@@ -47,11 +48,15 @@ const Cart = () => {
     return acc + Number(currentValue.price * currentValue.quantity);
   }, 0);
 
-  const deliveryCharge = cart.length > 0 ? DELIVERY_CHARGE : 0;
+  const deliveryCharge = cart.length > 0 ? Number(checkoutConfig?.deliveryCharge ?? 0) : 0;
 
   const total = useMemo(() => subTotal + deliveryCharge, [subTotal, deliveryCharge]);
 
   const handleCheckout = () => {
+    if (isPricingLoading || pricingError || !checkoutConfig) {
+      toast.error("Unable to load checkout pricing. Please refresh and try again.");
+      return;
+    }
     if (!getCurrentToken()) {
       return navigate("/login");
     }
@@ -149,7 +154,7 @@ const Cart = () => {
               className="mt-5 w-full"
               size="l"
               dark
-              isLoading={!total || isPending}
+              isLoading={!total || isPending || isPricingLoading || pricingError || !checkoutConfig}
               onClick={handleCheckout}
             >
               Go to Checkout
