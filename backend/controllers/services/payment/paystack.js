@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { ErrorBoundary } from "../../../error/index.js";
 import Transaction from "../../../models/transaction.js";
 import { Paystack } from "../../../services/paystack.js";
@@ -34,38 +35,69 @@ export const initializePaystackTransaction = async (req, res, next) => {
     next(new ErrorBoundary("Unable initialize paystack transaction", 500));
   }
 };
+
 export const handlePaystackWebhook = async (req, res, next) => {
   try {
-    if (!req.headers["x-paystack-signature"]) {
+    const signature = req.headers["x-paystack-signature"];
+    const secretKey = process.env.PAYSTACK_SECRET_KEY;
+    const rawBody = req.body;
+
+    if (!secretKey) {
+      return res.status(503).json({ message: "Payment webhook is not configured." });
+    }
+
+    if (!signature || !Buffer.isBuffer(rawBody)) {
+      return res.status(400).json({ message: "Invalid webhook request." });
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha512", secretKey)
+      .update(rawBody)
+      .digest("hex");
+    const received = Buffer.from(signature, "utf8");
+    const expected = Buffer.from(expectedSignature, "utf8");
+
+    if (
+      received.length !== expected.length ||
+      !crypto.timingSafeEqual(received, expected)
+    ) {
       return res.sendStatus(401);
     }
 
-    const event = req.body;
-    if (event.event === "charge.success") {
-      const reference = event.data.reference;
-      try {
-        const response = await Paystack.transaction.verify({ reference });
-        if (response.data.status === "success") {
-          const transaction = await Transaction.findOneAndUpdate(
-            { reference },
-            {
-              status: "SUCCESSFUL",
-              transactionDate: event.data.paid_at,
-              fees: event.data.fees / 100,
-              paymentChannel: event.data.authorization?.channel,
-            }
-          );
-          if (!transaction) return res.sendStatus(404);
-          else {
-            return res.sendStatus(200);
-          }
-        }
-      } catch {
-        next(new ErrorBoundary("Transaction verification failed", 500));
-      }
+    let event;
+    try {
+      event = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      return res.status(400).json({ message: "Invalid webhook payload." });
     }
-  } catch {
-    next(new ErrorBoundary("Webhook processing error", 500));
+
+    if (event.event !== "charge.success") {
+      return res.sendStatus(200);
+    }
+
+    const reference = event.data?.reference;
+    if (!reference) return res.sendStatus(400);
+
+    const verification = await Paystack.transaction.verify({ reference });
+    if (verification.data.status !== "success") {
+      return res.sendStatus(200);
+    }
+
+    const transaction = await Transaction.findOneAndUpdate(
+      { reference },
+      {
+        status: "SUCCESSFUL",
+        transactionDate: event.data.paid_at,
+        fees: event.data.fees / 100,
+        paymentChannel: event.data.authorization?.channel,
+      },
+      { new: true }
+    );
+
+    if (!transaction) return res.sendStatus(404);
+    return res.sendStatus(200);
+  } catch (error) {
+    return next(new ErrorBoundary("Webhook processing error", 500));
   }
 };
 
