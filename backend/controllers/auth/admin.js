@@ -1,13 +1,30 @@
+import crypto from "node:crypto";
 import { ErrorBoundary } from "../../error/index.js";
 import bcrypt from "bcryptjs";
 import { Admin } from "../../models/auth.js";
 import { createToken } from "./global.js";
-import { generatePassword } from "../../utils.js";
 import { sendMail } from "../services/mail/index.js";
 export const createAdminAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    let admin = await Admin.findOne({ email });
+    if (typeof email !== "string" || typeof password !== "string" || password.length < 12) {
+      return res.status(400).json({ success: false, message: "Use a valid email and a password of at least 12 characters." });
+    }
+    const bootstrapToken = process.env.ADMIN_BOOTSTRAP_TOKEN;
+    const suppliedToken = req.headers["x-admin-bootstrap-token"];
+    if (
+      !bootstrapToken ||
+      typeof suppliedToken !== "string" ||
+      Buffer.byteLength(suppliedToken) !== Buffer.byteLength(bootstrapToken) ||
+      !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(bootstrapToken))
+    ) {
+      return res.status(403).json({ success: false, message: "Administrator bootstrap is not authorized." });
+    }
+    if (await Admin.countDocuments({}) > 0) {
+      return res.status(403).json({ success: false, message: "Administrator registration is closed. Ask an existing administrator to invite you." });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    let admin = await Admin.findOne({ email: normalizedEmail });
     if (admin) {
       return res.status(400).json({
         success: false,
@@ -15,7 +32,7 @@ export const createAdminAccount = async (req, res, next) => {
       });
     } else {
       const hashPassword = await bcrypt.hash(password, 12);
-      const newUser = new Admin({ email, password: hashPassword });
+      const newUser = new Admin({ email: normalizedEmail, password: hashPassword, role: "SUPER_ADMIN" });
       await newUser.save();
       res.status(201).json({
         success: true,
@@ -30,7 +47,8 @@ export const createAdminAccount = async (req, res, next) => {
 export const loginAdminAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    const admin = await Admin.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const admin = await Admin.findOne({ email: normalizedEmail });
     if (!admin) {
       return res.status(400).json({
         success: false,
@@ -44,8 +62,8 @@ export const loginAdminAccount = async (req, res, next) => {
       });
     }
     const isValid = await bcrypt.compare(password, admin.password);
-    const token = createToken(admin._id);
     if (isValid) {
+      const token = createToken(admin._id);
       res.status(200).json({
         success: true,
         message: "Login successful",
@@ -101,12 +119,15 @@ export const getAllUsers = async (req, res, next) => {
 export const disableUser = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const user = await Admin.findOne({ email: typeof email === "string" ? email.trim().toLowerCase() : "" });
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+      return res.status(404).json({ success: false, message: "User does not exist" });
+    }
+    if (user._id.equals(req.admin?._id)) {
+      return res.status(400).json({ success: false, message: "You cannot disable your own administrator account." });
+    }
+    if (user.role === "SUPER_ADMIN" && await Admin.countDocuments({ role: "SUPER_ADMIN", status: "ACTIVE" }) <= 1) {
+      return res.status(400).json({ success: false, message: "The last active Super Admin cannot be disabled." });
     }
     user.status = "INACTIVE";
     await user.save();
@@ -122,12 +143,9 @@ export const disableUser = async (req, res, next) => {
 export const enableUser = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const user = await Admin.findOne({ email: typeof email === "string" ? email.trim().toLowerCase() : "" });
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+      return res.status(404).json({ success: false, message: "User does not exist" });
     }
     user.status = "ACTIVE";
     await user.save();
@@ -141,57 +159,69 @@ export const enableUser = async (req, res, next) => {
 };
 
 export const forgotPassword = async (req, res, next) => {
-  const { email } = req.body;
+  const normalizedEmail = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   try {
-    const user = await Admin.findOne({ email });
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
+    const admin = await Admin.findOne({ email: normalizedEmail });
+    const message = "If an administrator account exists for that email, password reset instructions will be sent.";
+    if (!admin) return res.status(200).json({ success: true, message });
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    admin.resetPasswordToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    admin.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+    await admin.save();
+
+    const appUrl = (process.env.ADMIN_APP_URL || process.env.FRONTENDADMINURL || "").split(",")[0].trim().replace(/\/$/, "");
+    if (!appUrl) throw new Error("ADMIN_APP_URL is not configured.");
+    const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    try {
+      await sendMail({
+        recipient: normalizedEmail,
+        subject: "Reset your Shop.co administrator password",
+        mail: `<h2>Administrator password reset</h2><p>Use the link below to choose a new password. This link expires in 15 minutes and can only be used once.</p><p><a href="${resetUrl}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
       });
+    } catch (mailError) {
+      admin.resetPasswordToken = null;
+      admin.resetPasswordExpires = null;
+      await admin.save();
+      throw mailError;
     }
-    const password = generatePassword();
-    const hashPassword = await bcrypt.hash(password, 12);
-    const updatedUser = await Admin.findOneAndUpdate(
-      { email },
-      { $set: { password: hashPassword } },
-      { new: true }
-    );
-    if (!updatedUser) {
-      res.status(500).json({
-        success: false,
-        message: "Unable to update password",
-      });
-    }
-    await sendMail({
-      recipient: email,
-      subject: "Your Password Has Been Reset",
-      mail: `
-        <h4>Password Reset Successful</h4>
-        <p>Your password has been successfully reset.</p>
-        <p><strong>New Password:</strong> ${password}</p>
-        <p>Please use this password to <span><a href="https://shop-co-ecommerce-store.vercel.app/login">log into your account</a></span>.</p>
-        <p>If you did not request this reset, please contact our support team immediately.</p>
-        <p>Best regards,<br>Team <a href="https://shop-co-ecommerce-store.vercel.app" target="_blank" rel="noopener noreferrer">Shop.co</a></p>`,
-    });
-    res.status(200).json({
-      success: true,
-      message:
-        "Your password has been reset. Check your email to find your new password.",
-    });
+    return res.status(200).json({ success: true, message });
   } catch (error) {
-    next(
-      new ErrorBoundary(
-        error?.response?.data?.message ?? "Unable to reset password"
-      )
-    );
+    return next(new ErrorBoundary("Unable to send password reset instructions", 500));
+  }
+};
+
+export const resetPassword = async (req, res, next) => {
+  const { token, password } = req.body;
+  try {
+    if (typeof token !== "string" || typeof password !== "string" || password.length < 12) {
+      return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 12 characters." });
+    }
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const admin = await Admin.findOne({
+      resetPasswordToken: tokenHash,
+      resetPasswordExpires: { $gt: new Date() },
+    }).select("+resetPasswordToken +resetPasswordExpires");
+    if (!admin) return res.status(400).json({ success: false, message: "This password reset link is invalid or has expired. Request a new one." });
+
+    admin.password = await bcrypt.hash(password, 12);
+    admin.resetPasswordToken = null;
+    admin.resetPasswordExpires = null;
+    await admin.save();
+    return res.status(200).json({ success: true, message: "Password updated. You can now sign in." });
+  } catch (error) {
+    return next(new ErrorBoundary("Unable to reset password", 500));
   }
 };
 
 export const InviteAdmin = async (req, res, next) => {
-  const { email, role } = req.body;
+  const { email } = req.body;
   try {
-    const user = await Admin.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+    const user = await Admin.findOne({ email: normalizedEmail });
     if (user) {
       return res.status(400).json({
         success: false,
@@ -201,13 +231,13 @@ export const InviteAdmin = async (req, res, next) => {
       const password = generatePassword();
       const hashedPassword = await bcrypt.hash(password, 12);
       const newUser = await Admin.create({
-        email,
-        role,
+        email: normalizedEmail,
+        role: "ADMIN",
         password: hashedPassword,
       });
       await newUser.save();
       await sendMail({
-        recipient: email,
+        recipient: normalizedEmail,
         subject: "Welcome to Shop.co – Your Account Has Been Created",
         mail: `
         <h4>Welcome to Shop.co!</h4>

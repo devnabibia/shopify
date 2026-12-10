@@ -31,6 +31,11 @@ const productSchema = mongoose.Schema(
     quantity: {
       type: Number,
       default: 1,
+      min: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: "Product quantity must be a whole number.",
+      },
     },
     topSelling: {
       type: Boolean,

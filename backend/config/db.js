@@ -1,13 +1,19 @@
-import dotenv from "dotenv";
 import mongoose from "mongoose";
-dotenv.config();
 
-const mongoDbUri = process.env.MONGO_URI;
 export const connectDatabase = async () => {
+  const mongoDbUri = process.env.MONGO_URI;
+
+  if (!mongoDbUri) {
+    throw new Error("MONGO_URI is required to connect to MongoDB.");
+  }
+
   try {
-    await mongoose.connect(mongoDbUri);
+    await mongoose.connect(mongoDbUri, {
+      serverSelectionTimeoutMS: 10000,
+    });
     console.log("Database connected successfully");
   } catch (error) {
-    process.exit(1);
+    console.error("MongoDB connection failed:", error.message);
+    throw error;
   }
 };

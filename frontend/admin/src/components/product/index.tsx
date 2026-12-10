@@ -3,6 +3,8 @@ import { useGetAllProducts } from "../../lib/hooks/product";
 import Skeleton from "@mui/material/Skeleton";
 import Button from "../micro/button";
 import { adminAuth } from "../../lib/hooks";
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
 const Dashboard = () => {
   const { data, isLoading } = useGetAllProducts();
   return (
@@ -46,7 +48,7 @@ const Dashboard = () => {
 
                   <div className="flex items-center justify-between">
                     <p className="text-lg font-bold text-gray-900">
-                      ${product.price}
+                      {formatKes(product.price)}
                     </p>
                     {product.discount && (
                       <span className="text-xs bg-red-100 text-red-500 px-2 py-1 rounded-full">

@@ -32,7 +32,11 @@ export const getProducts = async (req, res, next) => {
 export const getProductDetails = async (req, res, next) => {
   const { id } = req.params;
   try {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return next(new ErrorBoundary("Invalid product id", 400));
+    }
     const product = await Product.findById(id);
+    if (!product) return next(new ErrorBoundary("Product not found", 404));
     res.status(200).json({
       success: true,
       data: product,
@@ -67,15 +71,10 @@ export const deleteProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      next(new ErrorBoundary("Invalid product id", 400));
+      return next(new ErrorBoundary("Invalid product id", 400));
     }
     const product = await Product.findByIdAndDelete(id);
-    if (!product) {
-      return res.status(500).json({
-        success: false,
-        message: "Product deletion.",
-      });
-    }
+    if (!product) return next(new ErrorBoundary("Product not found", 404));
     res.status(200).json({
       success: true,
       message: "product deleted successfully",
@@ -91,17 +90,13 @@ export const updateProduct = async (req, res, next) => {
     const payload = req.body;
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      next(new ErrorBoundary("Invalid product id", 400));
+      return next(new ErrorBoundary("Invalid product id", 400));
     }
     const product = await Product.findByIdAndUpdate(id, payload, {
       new: true,
+      runValidators: true,
     });
-    if (!product) {
-      return res.status(500).json({
-        success: false,
-        message: "Product update failed.",
-      });
-    }
+    if (!product) return next(new ErrorBoundary("Product not found", 404));
     res.status(200).json({
       success: true,
       message: "product updated successfully",

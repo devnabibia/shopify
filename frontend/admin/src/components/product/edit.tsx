@@ -71,12 +71,12 @@ const EditProduct = () => {
             label="Product Description"
           />
           <TextInput
-            placeholder="Enter product price"
+            placeholder="Enter product price in KES"
             register={register("price")}
             error={errors.price?.message}
             name="price"
+            label="Product Price (KES)"
             defaultValue={product?.price}
-            label="Product Price"
           />
           <FileInput
             placeholder="Enter product image url"

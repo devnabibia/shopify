@@ -8,6 +8,8 @@ import { useParams } from "react-router";
 import { useCartStore } from "../../store";
 import { toast } from "sonner";
 
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
+
 const Product = () => {
   const { id } = useParams();
   const { data: product, isLoading } = useGetProductDetails(id);
@@ -46,11 +48,11 @@ const Product = () => {
       <div className="space-y-4">
         <h3 className="sm:text-3xl text-lg font-bold">{product.name}</h3>
         <p className="font-bold flex gap-3 md:text-xl text-base">
-          ${product.price - (product.discount || 0)}
+          {formatKes(product.price - (product.discount || 0))}
           {product.discount && (
             <>
               <span className="line-through text-black/60">
-                ${product.price}
+                {formatKes(product.price)}
               </span>
               <span className="bg-[#FF3333]/10 text-[#FF3333] text-xs flex justify-center items-center p-2 rounded-full w-14 h-7">
                 -{product.discount}%

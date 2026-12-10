@@ -11,6 +11,7 @@ import Login from "./components/auth/client/login";
 import SignUp from "./components/auth/client/signup";
 import Orders from "./components/orders";
 import ForgotPassword from "./components/auth/client/forgot-password";
+import ResetPassword from "./components/auth/client/reset-password";
 
 const queryClient = new QueryClient();
 
@@ -27,6 +28,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<SignUp />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/product/details/:id" element={<ProductDetails />} />
           </Routes>
           <Toaster />

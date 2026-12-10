@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import Button from "../micro/button";
-import { DELIVERY_CHARGE } from "../utils/constants";
 import { FaPlus } from "react-icons/fa6";
 import { FaMinus } from "react-icons/fa6";
 import { RiDeleteBin5Fill } from "react-icons/ri";
@@ -10,23 +9,24 @@ import EmptyCart from "./empty-cart";
 import { ProductType } from "../../lib/types";
 import { toast } from "sonner";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { getCurrentToken, getCurrentUser } from "../../lib/api-client";
-import { useClient } from "../../lib/hooks";
+import { getCurrentToken } from "../../lib/api-client";
 import {
   useGenerateTransactionReference,
+  useGetCheckoutConfig,
   useVerifyTransaction,
 } from "../../lib/hooks/transaction";
 import ModalComponent from "../micro/modal";
 import { IoBagCheckSharp } from "react-icons/io5";
-import { RiCloseLargeLine, RiHourglass2Fill } from "react-icons/ri";
+import { RiCloseLargeLine, RiHourglass2Fill, RiAlertLine } from "react-icons/ri";
+
+const formatKes = (amount: number) => new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(amount);
 
 const Cart = () => {
   const navigate = useNavigate();
-  const clientId = getCurrentUser();
-  const { data: userDetails } = useClient(clientId);
   const [searchParams] = useSearchParams();
   const reference = searchParams.get("reference");
   const { data: transaction } = useVerifyTransaction(reference);
+  const { data: checkoutConfig, isLoading: isPricingLoading, isError: pricingError } = useGetCheckoutConfig();
   const { cart, removeFromCart, updateCart, clearCart } = useCartStore();
   const { mutate: generateTransactionReference, isPending } =
     useGenerateTransactionReference();
@@ -48,17 +48,15 @@ const Cart = () => {
     return acc + Number(currentValue.price * currentValue.quantity);
   }, 0);
 
-  const discount = cart.reduce((acc, currentValue) => {
-    return acc + Number(currentValue.discount || 0);
-  }, 0);
+  const deliveryCharge = cart.length > 0 ? Number(checkoutConfig?.deliveryCharge ?? 0) : 0;
 
-  const deliveryCharge = cart.length > 0 ? DELIVERY_CHARGE : 0;
-
-  const total = useMemo(() => {
-    return subTotal + deliveryCharge - discount;
-  }, [subTotal, discount]);
+  const total = useMemo(() => subTotal + deliveryCharge, [subTotal, deliveryCharge]);
 
   const handleCheckout = () => {
+    if (isPricingLoading || pricingError || !checkoutConfig) {
+      toast.error("Unable to load checkout pricing. Please refresh and try again.");
+      return;
+    }
     if (!getCurrentToken()) {
       return navigate("/login");
     }
@@ -68,9 +66,8 @@ const Cart = () => {
       quantity,
       price,
     }));
-    const amount = total * 1500;
     generateTransactionReference(
-      { email: userDetails?.user?.email, amount, products },
+      { products },
       {
         onSuccess: (data) => {
           window.location.href = data.data.authorization_url;
@@ -80,7 +77,7 @@ const Cart = () => {
   };
 
   const handleClose = () => {
-    clearCart();
+    // Keep the cart intact unless payment is confirmed as successful.
     navigate("/shop", { replace: true });
   };
 
@@ -116,7 +113,7 @@ const Cart = () => {
                       </div>
                       <p>Size: {product.size}</p>
                       <div className="flex flex-col sm:flex-row gap-5 sm:items-center sm:justify-between">
-                        <p className="text-lg font-bold">${product.price}</p>
+                        <p className="text-lg font-bold">{formatKes(product.price)}</p>
                         <div className="flex items-center justify-between gap-2 bg-black/5 max-w-[150px] w-full p-2 px-5 rounded-full cursor-pointer">
                           <span onClick={() => handleDecreaseQuantity(product)}>
                             <FaMinus />
@@ -142,26 +139,22 @@ const Cart = () => {
           <div className="space-y-3 mt-5">
             <div className="flex justify-between items-center">
               <p className="text-black/60">Subtotal</p>
-              <p className="font-bold">${subTotal}</p>
-            </div>
-            <div className="flex justify-between">
-              <p className="text-black/60">Discount</p>
-              <p className="font-bold text-[#FF3333]">{discount}</p>
+              <p className="font-bold">{formatKes(subTotal)}</p>
             </div>
             <div className="flex justify-between">
               <p className="text-black/60">Delivery fee</p>
-              <p className="font-bold">${deliveryCharge}</p>
+              <p className="font-bold">{formatKes(deliveryCharge)}</p>
             </div>
             <div className="border border-black/5"></div>
             <div className="flex justify-between">
               <p>Total</p>
-              <p className="font-bold text-xl">${total}</p>
+              <p className="font-bold text-xl">{formatKes(total)}</p>
             </div>
             <Button
               className="mt-5 w-full"
               size="l"
               dark
-              isLoading={!total || isPending}
+              isLoading={!total || isPending || isPricingLoading || pricingError || !checkoutConfig}
               onClick={handleCheckout}
             >
               Go to Checkout
@@ -227,6 +220,25 @@ const Cart = () => {
                 <Link to="/orders">
                   <Button>View orders</Button>
                 </Link>{" "}
+              </div>
+            </div>
+          )}
+
+          {transaction?.status === "review" && (
+            <div className="flex flex-col justify-center space-y-3">
+              <RiAlertLine className="text-5xl text-amber-500 w-full" />
+              <p className="font-semibold text-center">
+                Payment received — order under review
+              </p>
+              <p className="text-sm text-center">
+                Paystack confirmed your payment, but we need to check your order
+                before completing it. Please do not pay again. Your cart has
+                been kept, and our support team can help with the order.
+              </p>
+              <div className="flex justify-center my-3">
+                <Button onClick={() => navigate("/shop", { replace: true })}>
+                  Continue shopping
+                </Button>
               </div>
             </div>
           )}
