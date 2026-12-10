@@ -8,131 +8,92 @@ import { sendMail } from "../services/mail/index.js";
 export const createClientAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    let user = await User.findOne({ email });
-    if (user) {
-      return res.status(400).json({
-        success: false,
-        message: "User already exists",
-      });
-    } else {
-      const hashPassword = await bcrypt.hash(password, 12);
-      const newUser = new User({ email, password: hashPassword });
-      await newUser.save();
-      res.status(201).json({
-        success: true,
-        message: "Account created successfully",
-      });
+    if (typeof email !== "string" || typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ success: false, message: "Enter a valid email and a password of at least 8 characters." });
     }
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    if (user) {
+      return res.status(400).json({ success: false, message: "User already exists" });
+    }
+    const hashPassword = await bcrypt.hash(password, 12);
+    const newUser = new User({ email: normalizedEmail, password: hashPassword });
+    await newUser.save();
+    return res.status(201).json({ success: true, message: "Account created successfully" });
   } catch (error) {
-    next(new ErrorBoundary("Unable to create account", 500));
+    return next(new ErrorBoundary("Unable to create account", 500));
   }
 };
 
 export const loginClientAccount = async (req, res, next) => {
   const { email, password } = req.body;
   try {
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user || typeof password !== "string") {
+      return res.status(400).json({ success: false, message: "Invalid credentials" });
     }
     const isValid = await bcrypt.compare(password, user.password);
-    const token = createToken(user._id);
-    if (isValid) {
-      res.status(200).json({
-        success: true,
-        message: "Login successful",
-        data: {
-          userId: user._id,
-          token,
-        },
-      });
-    } else {
-      res.status(400).json({
-        success: false,
-        message: "Invalid credentials",
-      });
+    if (!isValid) {
+      return res.status(400).json({ success: false, message: "Invalid credentials" });
     }
+    const token = createToken(user._id);
+    return res.status(200).json({
+      success: true,
+      message: "Login successful",
+      data: { userId: user._id, token },
+    });
   } catch (error) {
-    next(
-      new ErrorBoundary(error?.response?.data?.message ?? "Unable to login")
-    );
+    return next(new ErrorBoundary("Unable to login", 500));
   }
 };
 
 export const clientDetails = async (req, res, next) => {
   const { id } = req.params;
   try {
-    const user = await User.findOne({ _id: id });
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
-    } else {
-      return res.status(200).json({
-        success: true,
-        message: "User details",
-        data: {
-          user: user,
-        },
-      });
+    if (req.user?.userId !== id) {
+      return res.status(403).json({ success: false, message: "You can only access your own account." });
     }
+    const user = await User.findById(id).select("-password");
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User does not exist" });
+    }
+    return res.status(200).json({ success: true, message: "User details", data: { user } });
   } catch (error) {
-    next(
-      new ErrorBoundary(
-        error?.response?.data?.message ?? "Unable to retrieve client details"
-      )
-    );
+    return next(new ErrorBoundary("Unable to retrieve client details", 500));
   }
 };
 
 export const forgotPassword = async (req, res, next) => {
   const { email } = req.body;
   try {
-    const user = await User.findOne({ email });
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "User does not exist",
-      });
+      return res.status(200).json({ success: true, message: "If an account exists for that email, password reset instructions will be sent." });
     }
     const password = generatePassword();
     const hashPassword = await bcrypt.hash(password, 12);
     const updatedUser = await User.findOneAndUpdate(
-      { email },
+      { email: normalizedEmail },
       { $set: { password: hashPassword } },
       { new: true }
     );
     if (!updatedUser) {
-      res.status(500).json({
-        success: false,
-        message: "Unable to update password",
-      });
+      return res.status(500).json({ success: false, message: "Unable to update password" });
     }
     await sendMail({
-      recipient: email,
+      recipient: normalizedEmail,
       subject: "Your Password Has Been Reset",
       mail: `
         <h4>Password Reset Successful</h4>
-        <p>Your password has been successfully reset.</p>
-        <p><strong>New Password:</strong> ${password}</p>
-        <p>Please use this password to <span><a href="https://shop-co-ecommerce-store.vercel.app/login">log into your account</a></span>.</p>
-        <p>If you did not request this reset, please contact our support team immediately.</p>
-        <p>Best regards,<br>Team <a href="https://shop-co-ecommerce-store.vercel.app" target="_blank" rel="noopener noreferrer">Shop.co</a></p>`,
+        <p>Your password has been reset.</p>
+        <p><strong>Temporary password:</strong> ${password}</p>
+        <p>Please sign in and change it immediately.</p>
+        <p>Best regards,<br>Team Shop.co</p>`,
     });
-    res.status(200).json({
-      success: true,
-      message:
-        "Your password has been reset. Check your email to find your new password.",
-    });
+    return res.status(200).json({ success: true, message: "Password reset instructions have been sent if the account exists." });
   } catch (error) {
-    next(
-      new ErrorBoundary(
-        error?.response?.data?.message ?? "Unable to reset password"
-      )
-    );
+    return next(new ErrorBoundary("Unable to reset password", 500));
   }
 };
