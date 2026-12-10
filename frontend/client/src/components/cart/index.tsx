@@ -17,7 +17,7 @@ import {
 } from "../../lib/hooks/transaction";
 import ModalComponent from "../micro/modal";
 import { IoBagCheckSharp } from "react-icons/io5";
-import { RiCloseLargeLine, RiHourglass2Fill } from "react-icons/ri";
+import { RiCloseLargeLine, RiHourglass2Fill, RiAlertLine } from "react-icons/ri";
 
 const Cart = () => {
   const navigate = useNavigate();
@@ -70,7 +70,7 @@ const Cart = () => {
   };
 
   const handleClose = () => {
-    clearCart();
+    // Keep the cart intact unless payment is confirmed as successful.
     navigate("/shop", { replace: true });
   };
 
@@ -213,6 +213,25 @@ const Cart = () => {
                 <Link to="/orders">
                   <Button>View orders</Button>
                 </Link>{" "}
+              </div>
+            </div>
+          )}
+
+          {transaction?.status === "review" && (
+            <div className="flex flex-col justify-center space-y-3">
+              <RiAlertLine className="text-5xl text-amber-500 w-full" />
+              <p className="font-semibold text-center">
+                Payment received — order under review
+              </p>
+              <p className="text-sm text-center">
+                Paystack confirmed your payment, but we need to check your order
+                before completing it. Please do not pay again. Your cart has
+                been kept, and our support team can help with the order.
+              </p>
+              <div className="flex justify-center my-3">
+                <Button onClick={() => navigate("/shop", { replace: true })}>
+                  Continue shopping
+                </Button>
               </div>
             </div>
           )}
