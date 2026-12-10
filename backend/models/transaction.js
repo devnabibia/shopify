@@ -6,7 +6,7 @@ const transactionSchema = mongoose.Schema(
     email: { type: String, required: [true, "email is required"] },
     reference: { type: String, required: [true, "reference is required"], unique: true, index: true },
     amount: { type: Number, required: [true, "amount is required"], min: 0 },
-    currency: { type: String, default: "NGN" },
+    currency: { type: String, default: "KES" },
     paymentChannel: String,
     status: {
       type: String,
