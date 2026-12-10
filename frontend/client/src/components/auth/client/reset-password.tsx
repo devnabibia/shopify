@@ -1,4 +1,5 @@
-import { FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
