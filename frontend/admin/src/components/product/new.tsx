@@ -57,10 +57,11 @@ const NewProduct = () => {
             name="description"
           />
           <TextInput
-            placeholder="Enter product price"
+            placeholder="Enter product price in KES"
             register={register("price")}
             error={errors.price?.message}
             name="price"
+            label="Product Price (KES)"
             type="number"
           />
           <FileInput
