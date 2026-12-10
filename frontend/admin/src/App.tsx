@@ -11,6 +11,7 @@ import { Toaster } from "sonner";
 import Transactions from "./components/transactions";
 import Users from "./components/users";
 import ForgotPassword from "./components/auth/forgot-password";
+import ResetPassword from "./components/auth/reset-password";
 
 const queryClient = new QueryClient();
 
@@ -23,6 +24,7 @@ function App() {
             <Route index element={<Dashboard />} />
             <Route path="/login" element={<Login />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/product/new" element={<NewProduct />} />
             <Route path="/product/details/:id" element={<ProductDetails />} />
             <Route path="/product/edit/:id" element={<EditProduct />} />
